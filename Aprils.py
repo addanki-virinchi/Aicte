@@ -2,12 +2,41 @@ import requests
 import pandas as pd
 import time
 import re
+import sys
+import atexit
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
+
+# Log everything printed to the terminal into a file (Aprils.log)
+LOG_FILE = "Aprils.log"
+
+
+class _Tee:
+    def __init__(self, *streams):
+        self._streams = streams
+
+    def write(self, data):
+        for stream in self._streams:
+            stream.write(data)
+            stream.flush()
+
+    def flush(self):
+        for stream in self._streams:
+            stream.flush()
+
+    def isatty(self):
+        return False
+
+
+_log_handle = open(LOG_FILE, "a", encoding="utf-8")
+atexit.register(_log_handle.close)
+sys.stdout = _Tee(sys.__stdout__, _log_handle)
+sys.stderr = _Tee(sys.__stderr__, _log_handle)
+print(f"[log] Writing terminal output to {LOG_FILE}")
 
 # ─────────────────────────────────────────────
 # All Indian states/UTs from AICTE dropdown
