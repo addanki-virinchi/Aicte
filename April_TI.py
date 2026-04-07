@@ -98,12 +98,12 @@ def fetch_state_data(state: str) -> pd.DataFrame:
 # ─────────────────────────────────────────────
 # STEP 1b: Fetch total intake for one college
 # ─────────────────────────────────────────────
-
-def fetch_total_intake(aicte_id: str) -> int:
+def fetch_total_intake(aicte_id: str, max_retries: int = 4) -> int:
     """
     Calls the approvedcourse API using the Aicte ID,
     sums index-10 of every returned row, and returns the total intake.
-    Returns 0 on any error.
+    Retries up to max_retries times with exponential backoff on failure.
+    Returns 0 if all attempts fail.
     """
     params = {
         "method": "fetchdata",
@@ -111,60 +111,108 @@ def fetch_total_intake(aicte_id: str) -> int:
         "course": "/1/",
         "year": "/2025-2026/"
     }
-    try:
-        response = requests.get(INTAKE_URL, params=params, timeout=30)
-        rows = response.json()
-        if not rows:
-            return 0
-        total = 0
-        for row in rows:
-            try:
-                total += int(row[10])
-            except (IndexError, ValueError, TypeError):
-                pass
-        return total
-    except Exception as e:
-        print(f"    [!] Intake fetch failed for {aicte_id}: {e}")
-        return 0
+
+    for attempt in range(1, max_retries + 1):
+        try:
+            response = requests.get(INTAKE_URL, params=params, timeout=30)
+            response.raise_for_status()
+            rows = response.json()
+            if not rows:
+                return 0
+            total = 0
+            for row in rows:
+                try:
+                    total += int(row[10])
+                except (IndexError, ValueError, TypeError):
+                    pass
+            return total
+
+        except requests.exceptions.Timeout:
+            wait = 2 ** attempt          # 2, 4, 8, 16 seconds
+            print(f"    [!] Timeout for {aicte_id} (attempt {attempt}/{max_retries}) — retrying in {wait}s...")
+            time.sleep(wait)
+
+        except requests.exceptions.HTTPError as e:
+            wait = 2 ** attempt
+            print(f"    [!] HTTP error {e} for {aicte_id} (attempt {attempt}/{max_retries}) — retrying in {wait}s...")
+            time.sleep(wait)
+
+        except Exception as e:
+            print(f"    [!] Intake fetch failed for {aicte_id} (attempt {attempt}/{max_retries}): {e}")
+            if attempt < max_retries:
+                wait = 2 ** attempt
+                print(f"        Retrying in {wait}s...")
+                time.sleep(wait)
+
+    print(f"    [✗] All {max_retries} attempts exhausted for {aicte_id}. Defaulting to 0.")
+    return 0
+
+# def fetch_total_intake(aicte_id: str) -> int:
+#     """
+#     Calls the approvedcourse API using the Aicte ID,
+#     sums index-10 of every returned row, and returns the total intake.
+#     Returns 0 on any error.
+#     """
+#     params = {
+#         "method": "fetchdata",
+#         "aicteid": f"/{aicte_id}/",
+#         "course": "/1/",
+#         "year": "/2025-2026/"
+#     }
+#     try:
+#         response = requests.get(INTAKE_URL, params=params, timeout=30)
+#         rows = response.json()
+#         if not rows:
+#             return 0
+#         total = 0
+#         for row in rows:
+#             try:
+#                 total += int(row[10])
+#             except (IndexError, ValueError, TypeError):
+#                 pass
+#         return total
+#     except Exception as e:
+#         print(f"    [!] Intake fetch failed for {aicte_id}: {e}")
+#         return 0
 
 
-print("=" * 60)
-print("STEP 1: Fetching AICTE data for all states...")
-print("=" * 60)
+# print("=" * 60)
+# print("STEP 1: Fetching AICTE data for all states...")
+# print("=" * 60)
 
-all_dfs = []
-for state in STATES:
-    print(f"  Fetching: {state.strip()}")
-    df_state = fetch_state_data(state)
-    print(f"  → {len(df_state)} colleges found")
-    all_dfs.append(df_state)
-    time.sleep(1)
+# all_dfs = []
+# for state in STATES:
+#     print(f"  Fetching: {state.strip()}")
+#     df_state = fetch_state_data(state)
+#     print(f"  → {len(df_state)} colleges found")
+#     all_dfs.append(df_state)
+#     time.sleep(1)
 
-df = pd.concat(all_dfs, ignore_index=True)
-df.drop_duplicates(subset=["Aicte ID"], inplace=True)
+# df = pd.concat(all_dfs, ignore_index=True)
+# df.drop_duplicates(subset=["Aicte ID"], inplace=True)
 
-df["Faculty Details"] = "NA"
-df["Latitude"]        = None
-df["Longitude"]       = None
-df["Maps URL"]        = None
-df["Total Intake"]    = 0
+# df["Faculty Details"] = "NA"
+# df["Latitude"]        = None
+# df["Longitude"]       = None
+# df["Maps URL"]        = None
+# df["Total Intake"]    = 0
 
-print(f"\nTotal unique colleges fetched: {len(df)}")
+# print(f"\nTotal unique colleges fetched: {len(df)}")
 
-# ─────────────────────────────────────────────
-# STEP 1c: Fetch total intake for every college
-# ─────────────────────────────────────────────
+# # ─────────────────────────────────────────────
+# # STEP 1c: Fetch total intake for every college
+# # ─────────────────────────────────────────────
 
-print("\n" + "=" * 60)
-print("STEP 1c: Fetching total intake for each college...")
-print("=" * 60)
+# print("\n" + "=" * 60)
+# print("STEP 1c: Fetching total intake for each college...")
+# print("=" * 60)
 
-for index, row in df.iterrows():
-    aicte_id = row["Aicte ID"]
-    intake = fetch_total_intake(aicte_id)
-    df.loc[index, "Total Intake"] = intake
-    print(f"  [{index+1}/{len(df)}] {row['Name']} → intake: {intake}")
-    time.sleep(0.5)   # be polite to the server
+# for index, row in df.iterrows():
+#     aicte_id = row["Aicte ID"]
+#     intake = fetch_total_intake(aicte_id)
+#     df.loc[index, "Total Intake"] = intake
+#     print(f"  [{index+1}/{len(df)}] {row['Name']} → intake: {intake}")
+#     time.sleep(0.5)   # be polite to the server
 
 # ─────────────────────────────────────────────
 # Helpers
